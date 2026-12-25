@@ -40,6 +40,7 @@ button:focus-visible,.add:focus-within{outline:3px solid var(--brass)}
 #page.sepia{background:#f3e7cb;color:#43321f}
 #page.sepia canvas{filter:sepia(.45)}
 @media(prefers-reduced-motion:reduce){.book{transition:none}}
+#toast{position:fixed;left:50%;bottom:0;margin-bottom:calc(24px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--green);color:var(--bg);padding:12px 22px;border-radius:999px;box-shadow:0 6px 20px #0005;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .2s}#toast.on{opacity:1}
 </style></head><body><main>
 <section id="home"><h1>ilkkitap</h1><p class="sub">Kendi kitaplığınız, kaldığınız sayfada.</p>
 <label class="add">Kitap yükle<input id="file" type="file" accept=".pdf,.epub,.txt,.md" multiple hidden></label>
@@ -49,11 +50,11 @@ button:focus-visible,.add:focus-within{outline:3px solid var(--brass)}
 <h2 id="title"></h2><div id="page"></div>
 <textarea id="note" placeholder="Bu sayfa için notunuz" aria-label="Not"></textarea><button id="save">Notu kaydet</button>
 <ul id="list"></ul></section>
-</main><script>
+</main><div id="toast" role="status"></div><script>
 const $=id=>document.getElementById(id);
 let books=[],db,cur,pdf,parts,size=18,zoom=1,job=0;
 const tx=(m,f)=>new Promise((ok,no)=>{const t=db.transaction('b',m),r=f(t.objectStore('b'));t.oncomplete=()=>ok(r.result);t.onerror=t.onabort=no});
-async function persist(b){try{await tx('readwrite',s=>s.put(b))}catch(e){$('msg').textContent='Tarayıcı kaydedemedi; sayfa kapanınca değişiklikler silinebilir.'}}
+async function persist(b){try{await tx('readwrite',s=>s.put(b));return true}catch(e){$('msg').textContent='Tarayıcı kaydedemedi; sayfa kapanınca değişiklikler silinebilir.'}}
 function shelf(){
  $('shelf').textContent='';
  if(!books.length)$('shelf').textContent='Rafınız boş. PDF, EPUB veya TXT yükleyin.';
@@ -126,6 +127,8 @@ $('prev').onclick=()=>{cur.page--;show()};$('next').onclick=()=>{cur.page++;show
 const scale=d=>{size=Math.min(30,Math.max(13,size+d*2));zoom=Math.min(3,Math.max(.6,zoom+d*.2));show()};
 $('minus').onclick=()=>scale(-1);$('plus').onclick=()=>scale(1);
 $('mark').onclick=()=>{const i=cur.marks.indexOf(cur.page);i<0?cur.marks.push(cur.page):cur.marks.splice(i,1);marks();persist(cur)};
-$('save').onclick=()=>{const t=$('note').value.trim();t?cur.notes[cur.page]=t:delete cur.notes[cur.page];marks();persist(cur)};
+let timer;
+function toast(m){$('toast').textContent=m;$('toast').classList.add('on');clearTimeout(timer);timer=setTimeout(()=>$('toast').classList.remove('on'),2500)}
+$('save').onclick=async()=>{const t=$('note').value.trim();t?cur.notes[cur.page]=t:delete cur.notes[cur.page];marks();toast(await persist(cur)?(t?'Not kaydedildi ✓':'Not silindi'):'Not kaydedilemedi')};
 (async()=>{try{db=await new Promise((ok,no)=>{const r=indexedDB.open('kitaplik',1);r.onupgradeneeded=()=>r.result.createObjectStore('b',{keyPath:'id'});r.onsuccess=()=>ok(r.result);r.onerror=no});books=await tx('readonly',s=>s.getAll())}catch(e){}shelf()})();
 </script></body></html>
