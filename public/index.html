@@ -62,6 +62,15 @@ button:active,.add:active{transform:translateY(2px);box-shadow:0 1px 0 var(--lin
 @keyframes pop{from{opacity:0;transform:translateY(40px) scale(.92)}}
 @keyframes fade{from{opacity:0}}
 @media(prefers-reduced-motion:reduce){*,::backdrop{animation-duration:1ms!important;transition:none!important}}
+.pg{position:relative;margin:auto;white-space:normal}
+.textLayer{position:absolute;inset:0;overflow:hidden;line-height:1;white-space:pre}
+.textLayer span,.textLayer br{position:absolute;color:transparent;transform-origin:0 0;cursor:text}
+.textLayer ::selection{background:#3a7bd555}
+.hls{position:absolute;inset:0;opacity:.4;pointer-events:none}.hls b{position:absolute}
+mark{color:#17261f;border-radius:3px}
+#selbar{position:fixed;left:50%;bottom:0;margin-bottom:calc(16px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);display:flex;gap:8px;align-items:center;white-space:nowrap;background:var(--paper);border:1px solid var(--line);border-radius:999px;padding:8px 12px;box-shadow:0 8px 24px #0005}
+#selbar .c{width:34px;height:34px;padding:0;border-radius:50%}
+#ask{width:min(440px,92vw);background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:14px}
 </style></head><body><main>
 <section id="home"><h1>ilkkitap</h1><p class="sub">Kendi kitaplığınız, kaldığınız sayfada.</p>
 <label class="add">Kitap yükle<input id="file" type="file" accept=".pdf,.epub,.txt,.md" multiple hidden></label>
@@ -71,7 +80,9 @@ button:active,.add:active{transform:translateY(2px);box-shadow:0 1px 0 var(--lin
 <h2 id="title"></h2><div id="page"></div>
 <textarea id="note" placeholder="Bu sayfa için notunuz" aria-label="Not"></textarea><button id="save">Notu kaydet</button>
 <dialog id="board"><h2>Notlar</h2><ul id="list"></ul><button id="close">Kapat</button></dialog></section>
-</main><div id="toast" role="status"></div><script>
+</main><div id="toast" role="status"></div>
+<div id="selbar" hidden><button class="c" data-c="#ffe14d" style="background:#ffe14d" aria-label="Sarı"></button><button class="c" data-c="#8ee08e" style="background:#8ee08e" aria-label="Yeşil"></button><button class="c" data-c="#ff9ec4" style="background:#ff9ec4" aria-label="Pembe"></button><button id="selnote">Not ekle</button></div>
+<dialog id="ask"><textarea id="asktext" aria-label="Seçime not"></textarea><button id="askok">Kaydet</button> <button id="askno">Vazgeç</button></dialog><script>
 const $=id=>document.getElementById(id);
 let books=[],db,cur,pdf,parts,size=18,zoom=1,job=0;
 const tx=(m,f)=>new Promise((ok,no)=>{const t=db.transaction('b',m),r=f(t.objectStore('b'));t.oncomplete=()=>ok(r.result);t.onerror=t.onabort=no});
@@ -121,21 +132,63 @@ const total=()=>pdf?pdf.numPages:parts.length;
 async function show(){
  const n=cur.page=Math.min(Math.max(cur.page,0),total()-1),j=++job;
  $('pos').textContent=(n+1)+' / '+total();$('note').value=cur.notes[n]||'';cur.total=total();marks();persist(cur);
- if(!pdf){$('page').style.fontSize=size+'px';$('page').textContent=parts[n];return}
+ $('selbar').hidden=true;sel=null;
+ if(!pdf){$('page').style.fontSize=size+'px';paint();return}
  const p=await pdf.getPage(n+1),w=p.getViewport({scale:1}).width,v=p.getViewport({scale:($('page').clientWidth-42)/w*zoom}),r=devicePixelRatio||1,c=document.createElement('canvas');
  c.width=v.width*r;c.height=v.height*r;c.style.width=v.width+'px';
  await p.render({canvasContext:c.getContext('2d'),viewport:v,transform:[r,0,0,r,0,0]}).promise;
- if(j===job)$('page').replaceChildren(c);
+ if(j!==job)return;
+ const box=document.createElement('div'),layer=document.createElement('div'),hl=document.createElement('div');
+ box.className='pg';box.style.width=v.width+'px';box.style.height=v.height+'px';layer.className='textLayer';hl.className='hls';layer.style.setProperty('--scale-factor',v.scale);
+ box.append(c,hl,layer);$('page').replaceChildren(box);paint();
+ pdfjsLib.renderTextLayer({textContentSource:await p.getTextContent(),container:layer,viewport:v,textDivs:[]});
 }
+let sel=null;
+const hls=()=>((cur.hl||={})[cur.page]||=[]);
+function paint(){
+ const list=(cur.hl&&cur.hl[cur.page])||[];
+ if(pdf){const l=$('page').querySelector('.hls');if(!l)return;l.textContent='';
+  list.forEach(h=>(h.r||[]).forEach(([x,y,w,ht])=>{const b=document.createElement('b');b.style.cssText=`left:${x*100}%;top:${y*100}%;width:${w*100}%;height:${ht*100}%;background:${h.c}`;l.append(b)}));return}
+ const t=parts[cur.page],out=[];let at=0;
+ [...list].sort((a,b)=>a.s-b.s).forEach(h=>{const m=document.createElement('mark');m.style.background=h.c;m.textContent=t.slice(h.s,h.e);m.title=h.n||'';out.push(t.slice(at,h.s),m);at=h.e});
+ $('page').replaceChildren(...out,t.slice(at));
+}
+document.addEventListener('selectionchange',()=>{
+ if($('ask').open||$('reader').hidden)return;
+ const x=getSelection();
+ if(!x.rangeCount||x.isCollapsed||!x.toString().trim()||!$('page').contains(x.anchorNode)||!$('page').contains(x.focusNode)){$('selbar').hidden=true;return}
+ const g=x.getRangeAt(0);sel={t:g.toString()};
+ if(pdf){const b=$('page').querySelector('.pg').getBoundingClientRect();
+  sel.r=[...g.getClientRects()].filter(q=>q.width>0&&q.height<b.height/10).map(q=>[(q.left-b.left)/b.width,(q.top-b.top)/b.height,q.width/b.width,q.height/b.height])}
+ else{const pre=document.createRange();pre.selectNodeContents($('page'));pre.setEnd(g.startContainer,g.startOffset);sel.s=pre.toString().length;sel.e=sel.s+sel.t.length}
+ $('selbar').hidden=false;
+});
+async function add(color,note){
+ if(!sel)return;
+ let l=hls();if(!pdf)l=l.filter(h=>h.e<=sel.s||h.s>=sel.e);
+ l.push({...sel,c:color,n:note});cur.hl[cur.page]=l;sel=null;$('selbar').hidden=true;getSelection().removeAllRanges();paint();
+ toast(await persist(cur)?(note?'Not kaydedildi ✓':'İşaretlendi ✓'):'Kaydedilemedi');
+}
+$('selbar').onpointerdown=e=>e.preventDefault();
+document.querySelectorAll('#selbar .c').forEach(b=>b.onclick=()=>add(b.dataset.c,''));
+let held=null;
+$('selnote').onclick=()=>{held=sel;$('asktext').value='';$('ask').showModal();$('selbar').hidden=true};
+$('askok').onclick=()=>{sel=held;$('ask').close();add('#ffe14d',$('asktext').value.trim())};
+$('askno').onclick=()=>$('ask').close();
 function marks(){
  $('list').textContent='';
- const all=new Set([...cur.marks,...Object.keys(cur.notes).map(Number)]);
+ const all=new Set([...cur.marks,...Object.keys(cur.notes).map(Number),...Object.keys(cur.hl||{}).filter(k=>cur.hl[k].length).map(Number)]);
  if(!all.size)$('list').textContent='Henüz not veya yer imi yok.';
  [...all].sort((a,b)=>a-b).forEach(n=>{
   const li=document.createElement('li'),g=document.createElement('button');
   g.textContent=(n+1)+'. sayfa'+(cur.marks.includes(n)?' 🔖':'');
   g.onclick=()=>{$('board').close();cur.page=n;show()};li.append(g);
   if(cur.notes[n]){const t=document.createElement('p');t.textContent=cur.notes[n];li.append(t)}
+  ((cur.hl&&cur.hl[n])||[]).forEach((h,i)=>{
+   const q=document.createElement('p'),m=document.createElement('mark'),d=document.createElement('button');
+   m.style.background=h.c;m.textContent=h.t;d.className='del';d.textContent='Sil';
+   d.onclick=()=>{cur.hl[n].splice(i,1);persist(cur);marks();paint()};
+   q.append(m,h.n?'\n'+h.n:'',' ',d);li.append(q)});
   $('list').append(li)});
  $('mark').textContent=cur.marks.includes(cur.page)?'Yer imini kaldır':'Yer imi koy';
 }
@@ -147,7 +200,7 @@ $('file').onchange=async e=>{
 };
 $('sepia').onclick=()=>$('page').classList.toggle('sepia');
 $('notes').onclick=()=>{marks();$('board').showModal()};$('close').onclick=()=>{$('board').classList.add('out');setTimeout(()=>{$('board').close();$('board').classList.remove('out')},200)};
-$('back').onclick=()=>{shelf();$('reader').hidden=true;$('home').hidden=false};
+$('back').onclick=()=>{$('selbar').hidden=true;shelf();$('reader').hidden=true;$('home').hidden=false};
 $('prev').onclick=()=>{cur.page--;show()};$('next').onclick=()=>{cur.page++;show()};
 const scale=d=>{size=Math.min(30,Math.max(13,size+d*2));zoom=Math.min(3,Math.max(.6,zoom+d*.2));show()};
 $('minus').onclick=()=>scale(-1);$('plus').onclick=()=>scale(1);
