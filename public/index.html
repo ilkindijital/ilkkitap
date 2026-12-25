@@ -41,15 +41,20 @@ button:focus-visible,.add:focus-within{outline:3px solid var(--brass)}
 #page.sepia canvas{filter:sepia(.45)}
 @media(prefers-reduced-motion:reduce){.book{transition:none}}
 #toast{position:fixed;left:50%;bottom:0;margin-bottom:calc(24px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--green);color:var(--bg);padding:12px 22px;border-radius:999px;box-shadow:0 6px 20px #0005;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .2s}#toast.on{opacity:1}
+#board{width:min(520px,92vw);max-height:80vh;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:20px}
+#board::backdrop{background:#0008}
+#list{list-style:none;padding:0}
+#list li{background:var(--paper);border-left:5px solid var(--brass);border-radius:8px;padding:10px 12px}
+#list p{margin:8px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
 </style></head><body><main>
 <section id="home"><h1>ilkkitap</h1><p class="sub">Kendi kitaplığınız, kaldığınız sayfada.</p>
 <label class="add">Kitap yükle<input id="file" type="file" accept=".pdf,.epub,.txt,.md" multiple hidden></label>
 <p id="msg" role="status"></p><div id="shelf"></div></section>
 <section id="reader" hidden>
-<div class="bar"><button id="back">Rafa dön</button><button id="prev">Önceki</button><span id="pos"></span><button id="next">Sonraki</button><button id="minus" aria-label="Küçült">A−</button><button id="plus" aria-label="Büyüt">A+</button><button id="sepia">Sepya</button><button id="mark">Yer imi koy</button></div>
+<div class="bar"><button id="back">Rafa dön</button><button id="prev">Önceki</button><span id="pos"></span><button id="next">Sonraki</button><button id="minus" aria-label="Küçült">A−</button><button id="plus" aria-label="Büyüt">A+</button><button id="sepia">Sepya</button><button id="notes">Notlar</button><button id="mark">Yer imi koy</button></div>
 <h2 id="title"></h2><div id="page"></div>
 <textarea id="note" placeholder="Bu sayfa için notunuz" aria-label="Not"></textarea><button id="save">Notu kaydet</button>
-<ul id="list"></ul></section>
+<dialog id="board"><h2>Notlar</h2><ul id="list"></ul><button id="close">Kapat</button></dialog></section>
 </main><div id="toast" role="status"></div><script>
 const $=id=>document.getElementById(id);
 let books=[],db,cur,pdf,parts,size=18,zoom=1,job=0;
@@ -109,10 +114,13 @@ async function show(){
 function marks(){
  $('list').textContent='';
  const all=new Set([...cur.marks,...Object.keys(cur.notes).map(Number)]);
+ if(!all.size)$('list').textContent='Henüz not veya yer imi yok.';
  [...all].sort((a,b)=>a-b).forEach(n=>{
   const li=document.createElement('li'),g=document.createElement('button');
-  g.textContent=(cur.marks.includes(n)?'🔖 ':'📝 ')+(n+1)+'. sayfa'+(cur.notes[n]?': '+cur.notes[n]:'');
-  g.onclick=()=>{cur.page=n;show()};li.append(g);$('list').append(li)});
+  g.textContent=(n+1)+'. sayfa'+(cur.marks.includes(n)?' 🔖':'');
+  g.onclick=()=>{$('board').close();cur.page=n;show()};li.append(g);
+  if(cur.notes[n]){const t=document.createElement('p');t.textContent=cur.notes[n];li.append(t)}
+  $('list').append(li)});
  $('mark').textContent=cur.marks.includes(cur.page)?'Yer imini kaldır':'Yer imi koy';
 }
 $('file').onchange=async e=>{
@@ -122,6 +130,7 @@ $('file').onchange=async e=>{
  e.target.value='';shelf();
 };
 $('sepia').onclick=()=>$('page').classList.toggle('sepia');
+$('notes').onclick=()=>{marks();$('board').showModal()};$('close').onclick=()=>$('board').close();
 $('back').onclick=()=>{shelf();$('reader').hidden=true;$('home').hidden=false};
 $('prev').onclick=()=>{cur.page--;show()};$('next').onclick=()=>{cur.page++;show()};
 const scale=d=>{size=Math.min(30,Math.max(13,size+d*2));zoom=Math.min(3,Math.max(.6,zoom+d*.2));show()};
