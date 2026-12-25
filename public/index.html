@@ -46,6 +46,22 @@ button:focus-visible,.add:focus-within{outline:3px solid var(--brass)}
 #list{list-style:none;padding:0}
 #list li{background:var(--paper);border-left:5px solid var(--brass);border-radius:8px;padding:10px 12px}
 #list p{margin:8px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+button,.add{font-weight:600;font-size:15px;box-shadow:0 3px 0 var(--line),0 4px 10px #0002;transition:transform .15s,box-shadow .15s,filter .15s}
+button:hover,.add:hover{transform:translateY(-2px);filter:brightness(1.06)}
+button:active,.add:active{transform:translateY(2px);box-shadow:0 1px 0 var(--line)}
+.add,#save,#next{background:linear-gradient(135deg,#2f7a5c,#1d4a38);color:#fff;border:0;box-shadow:0 3px 0 #12301f,0 6px 14px #0003}
+.add{padding:12px 24px}
+.del{box-shadow:none;opacity:.7}
+.book{box-shadow:4px 4px 10px #0005}.book:hover{filter:none;transform:translateY(-8px)}
+#home:not([hidden]),#reader:not([hidden]){animation:in .35s ease-out}
+#board[open]{animation:pop .3s cubic-bezier(.2,.9,.3,1.25)}
+#board.out{animation:pop .2s ease-in reverse forwards}
+#board[open]::backdrop{animation:fade .3s}
+#list li{animation:in .3s both}#list li:nth-child(2){animation-delay:.05s}#list li:nth-child(n+3){animation-delay:.1s}
+@keyframes in{from{opacity:0;transform:translateY(14px)}}
+@keyframes pop{from{opacity:0;transform:translateY(40px) scale(.92)}}
+@keyframes fade{from{opacity:0}}
+@media(prefers-reduced-motion:reduce){*,::backdrop{animation-duration:1ms!important;transition:none!important}}
 </style></head><body><main>
 <section id="home"><h1>ilkkitap</h1><p class="sub">Kendi kitaplığınız, kaldığınız sayfada.</p>
 <label class="add">Kitap yükle<input id="file" type="file" accept=".pdf,.epub,.txt,.md" multiple hidden></label>
@@ -130,7 +146,7 @@ $('file').onchange=async e=>{
  e.target.value='';shelf();
 };
 $('sepia').onclick=()=>$('page').classList.toggle('sepia');
-$('notes').onclick=()=>{marks();$('board').showModal()};$('close').onclick=()=>$('board').close();
+$('notes').onclick=()=>{marks();$('board').showModal()};$('close').onclick=()=>{$('board').classList.add('out');setTimeout(()=>{$('board').close();$('board').classList.remove('out')},200)};
 $('back').onclick=()=>{shelf();$('reader').hidden=true;$('home').hidden=false};
 $('prev').onclick=()=>{cur.page--;show()};$('next').onclick=()=>{cur.page++;show()};
 const scale=d=>{size=Math.min(30,Math.max(13,size+d*2));zoom=Math.min(3,Math.max(.6,zoom+d*.2));show()};
