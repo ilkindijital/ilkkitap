@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="tr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ilkkitap</title>
+<meta name="claude:search" content="ilkkitap, PDF, EPUB ve metin dosyalarını yükleyip rafta saklayan bir kitap okuma uygulaması. Okuma sırasında yer imi koyulur ve not alınır. Yeşil raflı sade bir e-okuyucu.">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+:root{--bg:#eef2ee;--paper:#fff;--ink:#17261f;--line:#c5d1c8;--green:#245c46;--brass:#b98a2e;color-scheme:light;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#101a15;--paper:#18261f;--ink:#e4ece6;--line:#31453a;--green:#6fbf9c;--brass:#d9ab52;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#101a15;--paper:#18261f;--ink:#e4ece6;--line:#31453a;--green:#6fbf9c;--brass:#d9ab52;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:860px;margin:auto;padding:20px 16px}
+h1,h2{font-family:Georgia,serif;margin:0 0 12px}
+button,.add{font:inherit;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:7px 12px;cursor:pointer}
+.add{display:inline-block;background:var(--green);color:var(--bg);border:0}
+#shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));margin-top:24px}
+.slot{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;padding:14px 8px 0;border-bottom:10px solid var(--brass)}
+.book{width:100%;aspect-ratio:2/3;background:#245c46;color:#fff;border:0;border-left:8px solid #17392c;border-radius:2px 5px 5px 2px;font-family:Georgia,serif;overflow:hidden;overflow-wrap:anywhere}
+.slot:nth-child(3n+2) .book{background:#7a2e3a;border-color:#511c25}.slot:nth-child(3n) .book{background:#2d4a73;border-color:#1c304c}
+.del{border:0;background:none;font-size:13px;padding:4px}
+.bar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;align-items:center}
+#page{background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:20px;font-family:Georgia,serif;overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap}
+canvas{display:block;margin:auto}
+textarea{width:100%;min-height:70px;font:inherit;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:8px;margin:12px 0 6px}
+li{margin:6px 0}[hidden]{display:none!important}
+</style></head><body><main>
+<section id="home"><h1>ilkkitap</h1>
+<label class="add">Kitap yükle<input id="file" type="file" accept=".pdf,.epub,.txt,.md" multiple hidden></label>
+<p id="msg" role="status"></p><div id="shelf"></div></section>
+<section id="reader" hidden>
+<div class="bar"><button id="back">Rafa dön</button><button id="prev">Önceki</button><span id="pos"></span><button id="next">Sonraki</button><button id="minus" aria-label="Küçült">A−</button><button id="plus" aria-label="Büyüt">A+</button><button id="mark">Yer imi koy</button></div>
+<h2 id="title"></h2><div id="page"></div>
+<textarea id="note" placeholder="Bu sayfa için notunuz" aria-label="Not"></textarea><button id="save">Notu kaydet</button>
+<ul id="list"></ul></section>
+</main><script>
+const $=id=>document.getElementById(id);
+let books=[],db,cur,pdf,parts,size=18,zoom=1,job=0;
+const tx=(m,f)=>new Promise((ok,no)=>{const t=db.transaction('b',m),r=f(t.objectStore('b'));t.oncomplete=()=>ok(r.result);t.onerror=t.onabort=no});
+async function persist(b){try{await tx('readwrite',s=>s.put(b))}catch(e){$('msg').textContent='Tarayıcı kaydedemedi; sayfa kapanınca değişiklikler silinebilir.'}}
+function shelf(){
+ $('shelf').textContent='';
+ if(!books.length)$('shelf').textContent='Rafınız boş. PDF, EPUB veya TXT yükleyin.';
+ books.forEach(b=>{
+  const s=document.createElement('div');s.className='slot';
+  const o=document.createElement('button');o.className='book';o.textContent=b.name;o.onclick=()=>open(b);
+  const d=document.createElement('button');d.className='del';d.textContent='Kaldır';
+  d.onclick=async()=>{if(d.textContent==='Kaldır'){d.textContent='Emin misiniz?';return}books=books.filter(x=>x!==b);try{await tx('readwrite',x=>x.delete(b.id))}catch(e){}shelf()};
+  s.append(o,d);$('shelf').append(s)});
+}
+async function epub(buf){
+ const z=await JSZip.loadAsync(buf),xml=async p=>new DOMParser().parseFromString(await z.file(p).async('string'),'application/xml');
+ const opf=(await xml('META-INF/container.xml')).querySelector('rootfile').getAttribute('full-path');
+ const doc=await xml(opf),base=opf.slice(0,opf.lastIndexOf('/')+1),ids={},out=[];
+ doc.querySelectorAll('manifest > item').forEach(i=>ids[i.getAttribute('id')]=i.getAttribute('href'));
+ for(const r of doc.querySelectorAll('spine > itemref')){
+  const f=z.file(base+decodeURIComponent(ids[r.getAttribute('idref')]));if(!f)continue;
+  const h=new DOMParser().parseFromString(await f.async('string'),'text/html');
+  h.querySelectorAll('script,style').forEach(e=>e.remove());
+  h.querySelectorAll('p,div,h1,h2,h3,li,br').forEach(e=>e.append('\n'));
+  const t=h.body.textContent.replace(/\n\s*\n+/g,'\n\n').trim();if(t)out.push(t)}
+ return out;
+}
+async function open(b){
+ try{
+  pdf=parts=null;
+  if(b.type==='pdf')pdf=await pdfjsLib.getDocument({data:b.data.slice(0)}).promise;
+  else if(b.type==='epub')parts=await epub(b.data);
+  else parts=new TextDecoder().decode(b.data).match(/[\s\S]{1,3000}(\s|$)|[\s\S]{1,3000}/g)||[''];
+  cur=b;$('home').hidden=true;$('reader').hidden=false;$('title').textContent=b.name;show();
+ }catch(e){$('msg').textContent='Bu dosya açılamadı. Bozuk veya şifreli olabilir.'}
+}
+const total=()=>pdf?pdf.numPages:parts.length;
+async function show(){
+ const n=cur.page=Math.min(Math.max(cur.page,0),total()-1),j=++job;
+ $('pos').textContent=(n+1)+' / '+total();$('note').value=cur.notes[n]||'';marks();persist(cur);
+ if(!pdf){$('page').style.fontSize=size+'px';$('page').textContent=parts[n];return}
+ const p=await pdf.getPage(n+1),w=p.getViewport({scale:1}).width,v=p.getViewport({scale:($('page').clientWidth-42)/w*zoom}),r=devicePixelRatio||1,c=document.createElement('canvas');
+ c.width=v.width*r;c.height=v.height*r;c.style.width=v.width+'px';
+ await p.render({canvasContext:c.getContext('2d'),viewport:v,transform:[r,0,0,r,0,0]}).promise;
+ if(j===job)$('page').replaceChildren(c);
+}
+function marks(){
+ $('list').textContent='';
+ const all=new Set([...cur.marks,...Object.keys(cur.notes).map(Number)]);
+ [...all].sort((a,b)=>a-b).forEach(n=>{
+  const li=document.createElement('li'),g=document.createElement('button');
+  g.textContent=(cur.marks.includes(n)?'🔖 ':'📝 ')+(n+1)+'. sayfa'+(cur.notes[n]?': '+cur.notes[n]:'');
+  g.onclick=()=>{cur.page=n;show()};li.append(g);$('list').append(li)});
+ $('mark').textContent=cur.marks.includes(cur.page)?'Yer imini kaldır':'Yer imi koy';
+}
+$('file').onchange=async e=>{
+ for(const f of e.target.files){
+  const b={id:Date.now()+f.name,name:f.name.replace(/\.\w+$/,''),type:f.name.split('.').pop().toLowerCase(),data:await f.arrayBuffer(),page:0,marks:[],notes:{}};
+  books.push(b);await persist(b)}
+ e.target.value='';shelf();
+};
+$('back').onclick=()=>{$('reader').hidden=true;$('home').hidden=false};
+$('prev').onclick=()=>{cur.page--;show()};$('next').onclick=()=>{cur.page++;show()};
+const scale=d=>{size=Math.min(30,Math.max(13,size+d*2));zoom=Math.min(3,Math.max(.6,zoom+d*.2));show()};
+$('minus').onclick=()=>scale(-1);$('plus').onclick=()=>scale(1);
+$('mark').onclick=()=>{const i=cur.marks.indexOf(cur.page);i<0?cur.marks.push(cur.page):cur.marks.splice(i,1);marks();persist(cur)};
+$('save').onclick=()=>{const t=$('note').value.trim();t?cur.notes[cur.page]=t:delete cur.notes[cur.page];marks();persist(cur)};
+(async()=>{try{db=await new Promise((ok,no)=>{const r=indexedDB.open('kitaplik',1);r.onupgradeneeded=()=>r.result.createObjectStore('b',{keyPath:'id'});r.onsuccess=()=>ok(r.result);r.onerror=no});books=await tx('readonly',s=>s.getAll())}catch(e){}shelf()})();
+</script></body></html>
