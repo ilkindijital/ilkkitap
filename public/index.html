@@ -6,6 +6,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,700&display=swap">
 <style>
 :root{--bg:#eef2ee;--paper:#fff;--ink:#17261f;--line:#c5d1c8;--green:#245c46;--brass:#b98a2e;color-scheme:light;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#101a15;--paper:#18261f;--ink:#e4ece6;--line:#31453a;--green:#6fbf9c;--brass:#d9ab52;color-scheme:dark}}
@@ -25,12 +26,26 @@ button,.add{font:inherit;background:var(--paper);color:var(--ink);border:1px sol
 canvas{display:block;margin:auto}
 textarea{width:100%;min-height:70px;font:inherit;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:8px;margin:12px 0 6px}
 li{margin:6px 0}[hidden]{display:none!important}
+h1,h2,#page,.book{font-family:Literata,Georgia,serif}
+h1{font-size:clamp(40px,9vw,64px);color:var(--green);margin:8px 0 0;letter-spacing:-.02em}
+.sub{margin:0 0 18px}
+button,.add{border-radius:999px;padding:8px 16px}
+button:focus-visible,.add:focus-within{outline:3px solid var(--brass)}
+.slot{border-bottom:14px solid #8a5a32;box-shadow:0 10px 10px -8px #0006;margin-bottom:14px}
+.book{position:relative;padding:8px;border-radius:2px 6px 6px 2px;box-shadow:4px 4px 10px #0005;transition:transform .2s}
+.book:hover{transform:translateY(-8px)}
+.book img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.book i{position:absolute;left:0;bottom:0;height:6px;background:#e8b94f}
+#page{box-shadow:0 8px 30px #0002;line-height:1.75;padding:28px 20px}
+#page.sepia{background:#f3e7cb;color:#43321f}
+#page.sepia canvas{filter:sepia(.45)}
+@media(prefers-reduced-motion:reduce){.book{transition:none}}
 </style></head><body><main>
-<section id="home"><h1>ilkkitap</h1>
+<section id="home"><h1>ilkkitap</h1><p class="sub">Kendi kitaplığınız, kaldığınız sayfada.</p>
 <label class="add">Kitap yükle<input id="file" type="file" accept=".pdf,.epub,.txt,.md" multiple hidden></label>
 <p id="msg" role="status"></p><div id="shelf"></div></section>
 <section id="reader" hidden>
-<div class="bar"><button id="back">Rafa dön</button><button id="prev">Önceki</button><span id="pos"></span><button id="next">Sonraki</button><button id="minus" aria-label="Küçült">A−</button><button id="plus" aria-label="Büyüt">A+</button><button id="mark">Yer imi koy</button></div>
+<div class="bar"><button id="back">Rafa dön</button><button id="prev">Önceki</button><span id="pos"></span><button id="next">Sonraki</button><button id="minus" aria-label="Küçült">A−</button><button id="plus" aria-label="Büyüt">A+</button><button id="sepia">Sepya</button><button id="mark">Yer imi koy</button></div>
 <h2 id="title"></h2><div id="page"></div>
 <textarea id="note" placeholder="Bu sayfa için notunuz" aria-label="Not"></textarea><button id="save">Notu kaydet</button>
 <ul id="list"></ul></section>
@@ -44,10 +59,19 @@ function shelf(){
  if(!books.length)$('shelf').textContent='Rafınız boş. PDF, EPUB veya TXT yükleyin.';
  books.forEach(b=>{
   const s=document.createElement('div');s.className='slot';
-  const o=document.createElement('button');o.className='book';o.textContent=b.name;o.onclick=()=>open(b);
+  const o=document.createElement('button');o.className='book';o.textContent=b.name;o.onclick=()=>open(b);o.title=b.name;
+  if(b.cover){const im=new Image();im.src=b.cover;im.alt=b.name;o.append(im)}
+  else if(b.type==='pdf'&&b.cover===undefined)cover(b);
+  if(b.total){const i=document.createElement('i');i.style.width=(b.page+1)/b.total*100+'%';o.append(i)}
   const d=document.createElement('button');d.className='del';d.textContent='Kaldır';
   d.onclick=async()=>{if(d.textContent==='Kaldır'){d.textContent='Emin misiniz?';return}books=books.filter(x=>x!==b);try{await tx('readwrite',x=>x.delete(b.id))}catch(e){}shelf()};
   s.append(o,d);$('shelf').append(s)});
+}
+async function cover(b){
+ b.cover='';
+ try{const p=await(await pdfjsLib.getDocument({data:b.data.slice(0)}).promise).getPage(1),v=p.getViewport({scale:240/p.getViewport({scale:1}).width}),c=document.createElement('canvas');
+  c.width=v.width;c.height=v.height;await p.render({canvasContext:c.getContext('2d'),viewport:v}).promise;
+  b.cover=c.toDataURL('image/jpeg',.8);await persist(b);shelf()}catch(e){}
 }
 async function epub(buf){
  const z=await JSZip.loadAsync(buf),xml=async p=>new DOMParser().parseFromString(await z.file(p).async('string'),'application/xml');
@@ -74,7 +98,7 @@ async function open(b){
 const total=()=>pdf?pdf.numPages:parts.length;
 async function show(){
  const n=cur.page=Math.min(Math.max(cur.page,0),total()-1),j=++job;
- $('pos').textContent=(n+1)+' / '+total();$('note').value=cur.notes[n]||'';marks();persist(cur);
+ $('pos').textContent=(n+1)+' / '+total();$('note').value=cur.notes[n]||'';cur.total=total();marks();persist(cur);
  if(!pdf){$('page').style.fontSize=size+'px';$('page').textContent=parts[n];return}
  const p=await pdf.getPage(n+1),w=p.getViewport({scale:1}).width,v=p.getViewport({scale:($('page').clientWidth-42)/w*zoom}),r=devicePixelRatio||1,c=document.createElement('canvas');
  c.width=v.width*r;c.height=v.height*r;c.style.width=v.width+'px';
@@ -96,7 +120,8 @@ $('file').onchange=async e=>{
   books.push(b);await persist(b)}
  e.target.value='';shelf();
 };
-$('back').onclick=()=>{$('reader').hidden=true;$('home').hidden=false};
+$('sepia').onclick=()=>$('page').classList.toggle('sepia');
+$('back').onclick=()=>{shelf();$('reader').hidden=true;$('home').hidden=false};
 $('prev').onclick=()=>{cur.page--;show()};$('next').onclick=()=>{cur.page++;show()};
 const scale=d=>{size=Math.min(30,Math.max(13,size+d*2));zoom=Math.min(3,Math.max(.6,zoom+d*.2));show()};
 $('minus').onclick=()=>scale(-1);$('plus').onclick=()=>scale(1);
